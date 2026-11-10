@@ -109,7 +109,7 @@ func (p *Parser) EnableSignalFXParsing() {
 	p.SignalFXTagsEnabled = true
 }
 
-func buildEvent(statType, metric string, value float64, relative bool, labels map[string]string) (event.Event, error) {
+func buildEvent(statType, metric, valueStr string, value float64, relative bool, labels map[string]string) (event.Event, error) {
 	switch statType {
 	case "c":
 		return &event.CounterEvent{
@@ -137,7 +137,11 @@ func buildEvent(statType, metric string, value float64, relative bool, labels ma
 			OLabels:     labels,
 		}, nil
 	case "s":
-		return nil, fmt.Errorf("no support for StatsD sets")
+		return &event.SetEvent{
+			SMetricName: metric,
+			SValue:      valueStr,
+			SLabels:     labels,
+		}, nil
 	default:
 		return nil, fmt.Errorf("bad stat type %s", statType)
 	}
@@ -330,13 +334,25 @@ samples:
 			relative = true
 		}
 
-		value, err := strconv.ParseFloat(valueStr, 64)
-		// ParseFloat accepts NaN and Inf. One such sample would stick in a
-		// counter or in the sum of a histogram until the series is removed.
-		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-			logMalformed(logger, "malformed_value", "bad value", line)
-			sampleErrors.WithLabelValues("malformed_value").Inc()
-			continue
+		// Set members are arbitrary strings (user IDs and so on), so they
+		// are only checked for being present.
+		var value float64
+		if statType == "s" {
+			if valueStr == "" {
+				logMalformed(logger, "malformed_value", "bad value", line)
+				sampleErrors.WithLabelValues("malformed_value").Inc()
+				continue
+			}
+		} else {
+			var err error
+			value, err = strconv.ParseFloat(valueStr, 64)
+			// ParseFloat accepts NaN and Inf. One such sample would stick in a
+			// counter or in the sum of a histogram until the series is removed.
+			if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+				logMalformed(logger, "malformed_value", "bad value", line)
+				sampleErrors.WithLabelValues("malformed_value").Inc()
+				continue
+			}
 		}
 
 		multiplyEvents := 1
@@ -399,7 +415,7 @@ samples:
 		}
 
 		for i := 0; i < multiplyEvents; i++ {
-			event, err := buildEvent(statType, metric, value, relative, labels)
+			event, err := buildEvent(statType, metric, valueStr, value, relative, labels)
 			if err != nil {
 				logMalformedError(logger, "illegal_event", "Error building event", line, err)
 				sampleErrors.WithLabelValues("illegal_event").Inc()
