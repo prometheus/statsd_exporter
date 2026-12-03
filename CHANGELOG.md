@@ -1,7 +1,7 @@
 ## Unreleased
 
 * [FEATURE] Add a lifecycle `/-/clear` endpoint to clear registered StatsD time series without restarting the exporter ([#714](https://github.com/prometheus/statsd_exporter/pull/714))
-* [FEATURE] Support TLS and basic authentication on the web interface with `--web.config.file`, allow repeating `--web.listen-address`, and add `--web.systemd-socket` on Linux ([#413](https://github.com/prometheus/statsd_exporter/issues/413))
+* [FEATURE] Support TLS and basic authentication on the web interface with `--web.config.file`, allow repeating `--web.listen-address`, and add `--web.systemd-socket` on Linux ([#777](https://github.com/prometheus/statsd_exporter/pull/777))
 * [BUGFIX] Accept single character label names in mapping configuration ([#770](https://github.com/prometheus/statsd_exporter/pull/770))
 
 ## 0.31.0 / 2026-09-02
