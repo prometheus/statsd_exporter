@@ -81,7 +81,6 @@ func (f *FSM) AddState(match, matchMetricType string, maxPossibleTransitions int
 		roots = append(roots, f.root.transitions[matchMetricType])
 	}
 	var captureCount int
-	var finalStates []*mappingState
 	// iterating over different start state (different metric types)
 	for _, root := range roots {
 		captureCount = 0
@@ -95,10 +94,6 @@ func (f *FSM) AddState(match, matchMetricType string, maxPossibleTransitions int
 				(*state).maxRemainingLength = len(matchFields) - i - 1
 				(*state).minRemainingLength = len(matchFields) - i - 1
 				root.transitions[field] = state
-				// if this is last field, set result to currentMapping instance
-				if i == len(matchFields)-1 {
-					root.transitions[field].Result = result
-				}
 			} else {
 				(*state).maxRemainingLength = max(len(matchFields)-i-1, (*state).maxRemainingLength)
 				(*state).minRemainingLength = min(len(matchFields)-i-1, (*state).minRemainingLength)
@@ -110,11 +105,14 @@ func (f *FSM) AddState(match, matchMetricType string, maxPossibleTransitions int
 			// goto next state
 			root = state
 		}
-		finalStates = append(finalStates, root)
-	}
-
-	for _, state := range finalStates {
-		state.ResultPriority = f.statesCount
+		// The last state is the final state of this rule. It may already exist
+		// as an intermediate state of a longer rule added earlier, in which case
+		// it has no result yet. If it already has a result, an earlier rule with
+		// the same match takes precedence and keeps its result and priority.
+		if root.Result == nil {
+			root.Result = result
+			root.ResultPriority = f.statesCount
+		}
 	}
 
 	f.statesCount++
