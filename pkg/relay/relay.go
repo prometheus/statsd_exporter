@@ -108,8 +108,10 @@ func (r *Relay) relayOutput() {
 		case <-relayInterval.C:
 			err = r.sendPacket(buffer.Bytes())
 			if err != nil {
+				// Drop the packet and keep going. Returning here would stop the
+				// relay for good, and RelayLine would block once bufferChannel
+				// is full.
 				r.logger.Error("Error sending UDP packet", "error", err)
-				return
 			}
 			// Clear out the buffer.
 			buffer.Reset()
@@ -119,7 +121,6 @@ func (r *Relay) relayOutput() {
 				err = r.sendPacket(buffer.Bytes())
 				if err != nil {
 					r.logger.Error("Error sending UDP packet", "error", err)
-					return
 				}
 				// Seed the new buffer with the new line.
 				buffer.Reset()
