@@ -111,6 +111,14 @@ NOTE: Version 0.7.0 switched to the [kingpin](https://github.com/alecthomas/king
 * flag processing stops at the first `--`
 * see `--help` for a full list of flags
 
+## TLS and basic authentication
+
+The `statsd_exporter` supports TLS and basic authentication on its HTTP interface, which serves the metrics, the landing page, and the [lifecycle API](#lifecycle-api).
+It does not apply to the StatsD listeners.
+
+To use TLS and/or basic authentication, pass a configuration file using the `--web.config.file` parameter.
+The format of the file is described [in the exporter-toolkit repository](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md).
+
 ## Lifecycle API
 
 The `statsd_exporter` has an optional lifecycle API (disabled by default) that can be used to reload, quit, or clear dynamically registered StatsD metric series
