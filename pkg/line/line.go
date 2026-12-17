@@ -269,7 +269,7 @@ samples:
 	for _, sample := range samples {
 		samplesReceived.Inc()
 		components := strings.Split(sample, "|")
-		if len(components) < 2 || len(components) > 6 {
+		if len(components) < 2 || len(components) > 8 {
 			sampleErrors.WithLabelValues("malformed_component").Inc()
 			logger.Debug("bad component", "line", line)
 			continue
@@ -321,6 +321,13 @@ samples:
 				case '#':
 					p.ParseDogStatsDTags(component[1:], labels, tagErrors, logger)
 				case 'c':
+					// Handle DogStatsD v1.6 cardinality field (|card:<none|low|orchestrator|high>).
+					if strings.HasPrefix(component, "card:") {
+						if len(component) > len("card:") {
+							labels["cardinality"] = component[len("card:"):]
+						}
+						continue
+					}
 					// Handle DogStatsD v1.2 container ID suffix (e.g., |c:<container_id>)
 					if strings.HasPrefix(component, "c:") && len(component) > 2 {
 						labels["container_id"] = component[2:]
@@ -328,6 +335,23 @@ samples:
 						logger.Debug("Malformed container ID section", "component", component, "line", line)
 						sampleErrors.WithLabelValues("malformed_container_id").Inc()
 						continue samples
+					}
+				case 'e':
+					// Handle DogStatsD v1.5 External Data (|e:it-<init>,cn-<container name>,pu-<pod uid>).
+					if !strings.HasPrefix(component, "e:") {
+						logger.Debug("Malformed external data section", "component", component, "line", line)
+						sampleErrors.WithLabelValues("invalid_sample_factor").Inc()
+						continue samples
+					}
+					for _, part := range strings.Split(component[2:], ",") {
+						switch {
+						case strings.HasPrefix(part, "it-") && len(part) > 3:
+							labels["external_data_init"] = part[3:]
+						case strings.HasPrefix(part, "cn-") && len(part) > 3:
+							labels["external_data_container_name"] = part[3:]
+						case strings.HasPrefix(part, "pu-") && len(part) > 3:
+							labels["external_data_pod_uid"] = part[3:]
+						}
 					}
 				case 'T':
 					// Drop the DogStatsD v1.3 metric timestamp (e.g., |T1656581400).
