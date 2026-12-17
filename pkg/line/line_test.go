@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/promslog"
 
 	"github.com/prometheus/statsd_exporter/pkg/event"
@@ -778,6 +779,46 @@ func TestLineToEvents(t *testing.T) {
 					CMetricName: "foo",
 					CValue:      2,
 					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"sampling factor above one": {
+			in: "foo:2|c|@2",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo",
+					CValue:      2,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"negative sampling factor": {
+			in: "foo:2|c|@-0.5",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo",
+					CValue:      2,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"timer with sampling factor above one": {
+			in: "foo:200|ms|@2",
+			out: event.Events{
+				&event.ObserverEvent{
+					OMetricName: "foo",
+					OValue:      0.2,
+					OLabels:     map[string]string{},
+				},
+			},
+		},
+		"timer with NaN sampling factor": {
+			in: "foo:200|ms|@NaN",
+			out: event.Events{
+				&event.ObserverEvent{
+					OMetricName: "foo",
+					OValue:      0.2,
+					OLabels:     map[string]string{},
 				},
 			},
 		},
@@ -3669,6 +3710,42 @@ func TestDisableParsingLibratoLineToEvents(t *testing.T) {
 				if !reflect.DeepEqual(&expected, &events[j]) {
 					t.Fatalf("Expected %#v, got %#v in scenario '%s'", expected, events[j], name)
 				}
+			}
+		})
+	}
+}
+
+func TestLineToEventsOutOfRangeSamplingFactor(t *testing.T) {
+	parser := NewParser()
+
+	for _, in := range []string{
+		"foo:200|ms|@2",
+		"foo:200|ms|@-0.5",
+		"foo:200|ms|@NaN",
+		"foo:200|ms|@Inf",
+		"foo:200|ms|@1e400",
+		"foo:200|h|@2",
+		"foo:200|d|@2",
+		"foo:2|c|@-0.5",
+		"foo:2|g|@2",
+	} {
+		t.Run(in, func(t *testing.T) {
+			sampleErrors := prometheus.NewCounterVec(
+				prometheus.CounterOpts{Name: "statsd_exporter_sample_errors_total"},
+				[]string{"reason"},
+			)
+
+			events := parser.LineToEvents(in, *sampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, nopLogger)
+			if len(events) != 1 {
+				t.Fatalf("expected 1 event, got %d", len(events))
+			}
+
+			m := &dto.Metric{}
+			if err := sampleErrors.WithLabelValues("invalid_sample_factor").Write(m); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.GetCounter().GetValue(); got != 1 {
+				t.Fatalf("expected 1 invalid_sample_factor error, got %v", got)
 			}
 		})
 	}

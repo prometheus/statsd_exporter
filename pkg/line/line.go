@@ -16,6 +16,7 @@ package line
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -303,9 +304,11 @@ samples:
 				case '@':
 
 					samplingFactor, err := strconv.ParseFloat(component[1:], 64)
-					if err != nil {
+					// A sampling factor outside [0, 1] is treated like one that does not parse.
+					if err != nil || math.IsNaN(samplingFactor) || samplingFactor < 0 || samplingFactor > 1 {
 						logger.Debug("Invalid sampling factor", "component", component[1:], "line", line)
 						sampleErrors.WithLabelValues("invalid_sample_factor").Inc()
+						samplingFactor = 1
 					}
 					if samplingFactor == 0 {
 						samplingFactor = 1
