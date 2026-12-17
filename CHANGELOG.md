@@ -2,6 +2,7 @@
 
 * [FEATURE] Add a lifecycle `/-/clear` endpoint to clear registered StatsD time series without restarting the exporter ([#714](https://github.com/prometheus/statsd_exporter/pull/714))
 * [BUGFIX] Accept single character label names in mapping configuration ([#770](https://github.com/prometheus/statsd_exporter/pull/770))
+* [BUGFIX] Match a `glob` mapping whose `match` is a prefix of an earlier, longer `match` (for example `test.*` after `test.*.*`), which previously never matched ([#776](https://github.com/prometheus/statsd_exporter/pull/776))
 
 ## 0.31.0 / 2026-09-02
 
