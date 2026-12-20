@@ -91,7 +91,7 @@ func (l *StatsDUDPListener) ProcessUdpPacketQueue() {
 }
 
 func (l *StatsDUDPListener) HandlePacket(packet []byte) {
-	lines := strings.Split(string(packet), "\n")
+	lines := strings.Split(strings.TrimSuffix(string(packet), "\n"), "\n")
 	for _, line := range lines {
 		l.Logger.Debug("Incoming line", "proto", "udp", "line", line)
 		l.LinesReceived.Inc()
@@ -206,7 +206,7 @@ func (l *StatsDUnixgramListener) Listen() {
 
 func (l *StatsDUnixgramListener) HandlePacket(packet []byte) {
 	l.UnixgramPackets.Inc()
-	lines := strings.Split(string(packet), "\n")
+	lines := strings.Split(strings.TrimSuffix(string(packet), "\n"), "\n")
 	for _, line := range lines {
 		l.Logger.Debug("Incoming line", "proto", "unixgram", "line", line)
 		l.LinesReceived.Inc()
