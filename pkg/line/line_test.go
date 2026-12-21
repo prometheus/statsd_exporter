@@ -261,6 +261,26 @@ func TestLineToEvents(t *testing.T) {
 				},
 			},
 		},
+		"SignalFx tag extension, reversed brackets": {
+			in: "foo.]bar.[baz:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo.]bar.[baz",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, closing bracket before valid pair": {
+			in: "]foo.[tag1=bar]test:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "]foo.[tag1=bar]test",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
 		"influxdb tag extension with tag keys unsupported by prometheus": {
 			in: "foo,09digits=0,tag.with.dots=1:100|c",
 			out: event.Events{
@@ -1119,6 +1139,26 @@ func TestDisableParsingLineToEvents(t *testing.T) {
 				},
 			},
 		},
+		"SignalFx tag extension, reversed brackets": {
+			in: "foo.]bar.[baz:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo.]bar.[baz",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, closing bracket before valid pair": {
+			in: "]foo.[tag1=bar]test:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "]foo.[tag1=bar]test",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
 		"influxdb tag extension with tag keys unsupported by prometheus": {
 			in: "foo,09digits=0,tag.with.dots=1:100|c",
 			out: event.Events{
@@ -1644,6 +1684,26 @@ func TestDisableParsingDogstatsdLineToEvents(t *testing.T) {
 			out: event.Events{
 				&event.CounterEvent{
 					CMetricName: "tag1=bar,tag2=baz]foo.test",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, reversed brackets": {
+			in: "foo.]bar.[baz:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo.]bar.[baz",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, closing bracket before valid pair": {
+			in: "]foo.[tag1=bar]test:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "]foo.[tag1=bar]test",
 					CValue:      100,
 					CLabels:     map[string]string{},
 				},
@@ -2177,6 +2237,26 @@ func TestDisableParsingInfluxdbLineToEvents(t *testing.T) {
 			out: event.Events{
 				&event.CounterEvent{
 					CMetricName: "tag1=bar,tag2=baz]foo.test",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, reversed brackets": {
+			in: "foo.]bar.[baz:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo.]bar.[baz",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, closing bracket before valid pair": {
+			in: "]foo.[tag1=bar]test:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "]foo.[tag1=bar]test",
 					CValue:      100,
 					CLabels:     map[string]string{},
 				},
@@ -3243,6 +3323,26 @@ func TestDisableParsingLibratoLineToEvents(t *testing.T) {
 			out: event.Events{
 				&event.CounterEvent{
 					CMetricName: "tag1=bar,tag2=baz]foo.test",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, reversed brackets": {
+			in: "foo.]bar.[baz:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo.]bar.[baz",
+					CValue:      100,
+					CLabels:     map[string]string{},
+				},
+			},
+		},
+		"SignalFx tag extension, closing bracket before valid pair": {
+			in: "]foo.[tag1=bar]test:100|c",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "]foo.[tag1=bar]test",
 					CValue:      100,
 					CLabels:     map[string]string{},
 				},
