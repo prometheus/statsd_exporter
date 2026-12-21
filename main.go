@@ -24,7 +24,9 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/alecthomas/kingpin/v2"
 	"github.com/prometheus/client_golang/prometheus"
@@ -175,6 +177,105 @@ var (
 	)
 )
 
+// malformedLimiter is a lock-free GCRA rate limiter. It lets up to n events
+// through per minute, with bursts of up to n.
+type malformedLimiter struct {
+	start    time.Time
+	interval int64
+	burst    int64
+	// tat is the theoretical arrival time of the next event, in nanoseconds
+	// since start.
+	tat atomic.Int64
+}
+
+func newMalformedLimiter(perMinute int) *malformedLimiter {
+	interval := max(time.Minute/time.Duration(perMinute), 1)
+	return &malformedLimiter{
+		start:    time.Now(),
+		interval: int64(interval),
+		burst:    int64(time.Duration(perMinute) * interval),
+	}
+}
+
+func (l *malformedLimiter) now() int64 {
+	return int64(time.Since(l.start)) + l.burst
+}
+
+// canAllow reports whether allow would succeed right now, without consuming
+// any budget.
+func (l *malformedLimiter) canAllow() bool {
+	return l.tat.Load()+l.interval <= l.now()
+}
+
+// allow consumes one event from the budget if there is one left.
+func (l *malformedLimiter) allow() bool {
+	now := l.now()
+	for {
+		old := l.tat.Load()
+		next := max(old, now-l.burst) + l.interval
+		if next > now {
+			return false
+		}
+		if l.tat.CompareAndSwap(old, next) {
+			return true
+		}
+	}
+}
+
+// malformedLogHandler rate limits the records the line parser logs at
+// line.LevelMalformed. Records within the budget are promoted to Warn. The
+// rest are demoted to Debug, or dropped if Debug is disabled.
+type malformedLogHandler struct {
+	inner   slog.Handler
+	limiter *malformedLimiter
+}
+
+func (h *malformedLogHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	if level != line.LevelMalformed {
+		return h.inner.Enabled(ctx, level)
+	}
+	if h.inner.Enabled(ctx, slog.LevelDebug) {
+		return true
+	}
+	return h.inner.Enabled(ctx, slog.LevelWarn) && h.limiter.canAllow()
+}
+
+func (h *malformedLogHandler) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level != line.LevelMalformed {
+		return h.inner.Handle(ctx, r)
+	}
+	if h.inner.Enabled(ctx, slog.LevelWarn) && h.limiter.allow() {
+		r.Level = slog.LevelWarn
+		return h.inner.Handle(ctx, r)
+	}
+	if h.inner.Enabled(ctx, slog.LevelDebug) {
+		r.Level = slog.LevelDebug
+		return h.inner.Handle(ctx, r)
+	}
+	return nil
+}
+
+func (h *malformedLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &malformedLogHandler{inner: h.inner.WithAttrs(attrs), limiter: h.limiter}
+}
+
+func (h *malformedLogHandler) WithGroup(name string) slog.Handler {
+	return &malformedLogHandler{inner: h.inner.WithGroup(name), limiter: h.limiter}
+}
+
+// withMalformedLogLimit returns a logger that logs malformed input at most
+// perMinute times per minute at Warn level. Over budget records are only kept
+// if Debug is enabled. A perMinute of zero or less returns logger unchanged.
+func withMalformedLogLimit(logger *slog.Logger, perMinute int) *slog.Logger {
+	if perMinute <= 0 {
+		return logger
+	}
+	return slog.New(&malformedLogHandler{
+		inner:   logger.Handler(),
+		limiter: newMalformedLimiter(perMinute),
+	})
+}
+
 func serveHTTP(mux http.Handler, listenAddress string, logger *slog.Logger) {
 	logger.Error(http.ListenAndServe(listenAddress, mux).Error())
 	os.Exit(1)
@@ -275,23 +376,24 @@ func main() {
 		statsdListenTCP      = kingpin.Flag("statsd.listen-tcp", "The TCP address on which to receive statsd metric lines. \"\" disables it.").Default(":9125").String()
 		statsdListenUnixgram = kingpin.Flag("statsd.listen-unixgram", "The Unixgram socket path to receive statsd metric lines in datagram. \"\" disables it.").Default("").String()
 		// not using Int here because flag displays default in decimal, 0755 will show as 493
-		statsdUnixSocketMode = kingpin.Flag("statsd.unixsocket-mode", "The permission mode of the unix socket.").Default("755").String()
-		mappingConfig        = kingpin.Flag("statsd.mapping-config", "Metric mapping configuration file name.").String()
-		readBuffer           = kingpin.Flag("statsd.read-buffer", "Size (in bytes) of the operating system's transmit read buffer associated with the UDP or Unixgram connection. Please make sure the kernel parameters net.core.rmem_max is set to a value greater than the value specified.").Int()
-		cacheSize            = kingpin.Flag("statsd.cache-size", "Maximum size of your metric mapping cache. Relies on least recently used replacement policy if max size is reached.").Default("1000").Int()
-		cacheType            = kingpin.Flag("statsd.cache-type", "Metric mapping cache type. Valid options are \"lru\" and \"random\"").Default("lru").Enum("lru", "random")
-		eventQueueSize       = kingpin.Flag("statsd.event-queue-size", "Size of internal queue for processing events.").Default("10000").Uint()
-		eventFlushThreshold  = kingpin.Flag("statsd.event-flush-threshold", "Number of events to hold in queue before flushing.").Default("1000").Int()
-		eventFlushInterval   = kingpin.Flag("statsd.event-flush-interval", "Maximum time between event queue flushes.").Default("200ms").Duration()
-		dumpFSMPath          = kingpin.Flag("debug.dump-fsm", "The path to dump internal FSM generated for glob matching as Dot file.").Default("").String()
-		checkConfig          = kingpin.Flag("check-config", "Check configuration and exit.").Default("false").Bool()
-		dogstatsdTagsEnabled = kingpin.Flag("statsd.parse-dogstatsd-tags", "Parse DogStatsd style tags. Enabled by default.").Default("true").Bool()
-		influxdbTagsEnabled  = kingpin.Flag("statsd.parse-influxdb-tags", "Parse InfluxDB style tags. Enabled by default.").Default("true").Bool()
-		libratoTagsEnabled   = kingpin.Flag("statsd.parse-librato-tags", "Parse Librato style tags. Enabled by default.").Default("true").Bool()
-		signalFXTagsEnabled  = kingpin.Flag("statsd.parse-signalfx-tags", "Parse SignalFX style tags. Enabled by default.").Default("true").Bool()
-		relayAddr            = kingpin.Flag("statsd.relay.address", "The UDP relay target address (host:port)").String()
-		relayPacketLen       = kingpin.Flag("statsd.relay.packet-length", "Maximum relay output packet length to avoid fragmentation").Default("1400").Uint()
-		udpPacketQueueSize   = kingpin.Flag("statsd.udp-packet-queue-size", "Size of internal queue for processing UDP packets.").Default("10000").Int()
+		statsdUnixSocketMode  = kingpin.Flag("statsd.unixsocket-mode", "The permission mode of the unix socket.").Default("755").String()
+		mappingConfig         = kingpin.Flag("statsd.mapping-config", "Metric mapping configuration file name.").String()
+		readBuffer            = kingpin.Flag("statsd.read-buffer", "Size (in bytes) of the operating system's transmit read buffer associated with the UDP or Unixgram connection. Please make sure the kernel parameters net.core.rmem_max is set to a value greater than the value specified.").Int()
+		cacheSize             = kingpin.Flag("statsd.cache-size", "Maximum size of your metric mapping cache. Relies on least recently used replacement policy if max size is reached.").Default("1000").Int()
+		cacheType             = kingpin.Flag("statsd.cache-type", "Metric mapping cache type. Valid options are \"lru\" and \"random\"").Default("lru").Enum("lru", "random")
+		eventQueueSize        = kingpin.Flag("statsd.event-queue-size", "Size of internal queue for processing events.").Default("10000").Uint()
+		eventFlushThreshold   = kingpin.Flag("statsd.event-flush-threshold", "Number of events to hold in queue before flushing.").Default("1000").Int()
+		eventFlushInterval    = kingpin.Flag("statsd.event-flush-interval", "Maximum time between event queue flushes.").Default("200ms").Duration()
+		dumpFSMPath           = kingpin.Flag("debug.dump-fsm", "The path to dump internal FSM generated for glob matching as Dot file.").Default("").String()
+		checkConfig           = kingpin.Flag("check-config", "Check configuration and exit.").Default("false").Bool()
+		dogstatsdTagsEnabled  = kingpin.Flag("statsd.parse-dogstatsd-tags", "Parse DogStatsd style tags. Enabled by default.").Default("true").Bool()
+		influxdbTagsEnabled   = kingpin.Flag("statsd.parse-influxdb-tags", "Parse InfluxDB style tags. Enabled by default.").Default("true").Bool()
+		libratoTagsEnabled    = kingpin.Flag("statsd.parse-librato-tags", "Parse Librato style tags. Enabled by default.").Default("true").Bool()
+		signalFXTagsEnabled   = kingpin.Flag("statsd.parse-signalfx-tags", "Parse SignalFX style tags. Enabled by default.").Default("true").Bool()
+		malformedLogPerMinute = kingpin.Flag("statsd.malformed-log-per-minute", "Log up to this many warnings per minute about malformed StatsD input, each with an example. 0 disables the warnings.").Default("10").Int()
+		relayAddr             = kingpin.Flag("statsd.relay.address", "The UDP relay target address (host:port)").String()
+		relayPacketLen        = kingpin.Flag("statsd.relay.packet-length", "Maximum relay output packet length to avoid fragmentation").Default("1400").Uint()
+		udpPacketQueueSize    = kingpin.Flag("statsd.udp-packet-queue-size", "Size of internal queue for processing UDP packets.").Default("10000").Int()
 	)
 
 	promslogConfig := &promslog.Config{}
@@ -300,7 +402,7 @@ func main() {
 	kingpin.CommandLine.UsageWriter(os.Stdout)
 	kingpin.HelpFlag.Short('h')
 	kingpin.Parse()
-	logger := promslog.New(promslogConfig)
+	logger := withMalformedLogLimit(promslog.New(promslogConfig), *malformedLogPerMinute)
 	prometheus.MustRegister(versioncollector.NewCollector("statsd_exporter"))
 
 	parser := line.NewParser()

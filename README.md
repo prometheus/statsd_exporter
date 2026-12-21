@@ -111,6 +111,13 @@ NOTE: Version 0.7.0 switched to the [kingpin](https://github.com/alecthomas/king
 * flag processing stops at the first `--`
 * see `--help` for a full list of flags
 
+### Malformed input warnings
+
+Lines and tags the exporter cannot parse are counted in `statsd_exporter_sample_errors_total` and `statsd_exporter_tag_errors_total`.
+The exporter also logs a warning with the reason and an example of the offending input, up to `--statsd.malformed-log-per-minute` times per minute (default 10).
+With `--log.level=debug`, the records over that budget are still logged, at debug level.
+Set the flag to `0` to turn these warnings off. With debug logging on, every malformed record is then logged, unthrottled, at level `DEBUG+1`.
+
 ## Lifecycle API
 
 The `statsd_exporter` has an optional lifecycle API (disabled by default) that can be used to reload, quit, or clear dynamically registered StatsD metric series

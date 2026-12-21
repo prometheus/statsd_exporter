@@ -14,8 +14,15 @@
 package line
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/common/promslog"
@@ -3671,5 +3678,154 @@ func TestDisableParsingLibratoLineToEvents(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type recordCollector struct {
+	level   slog.Level
+	records []slog.Record
+}
+
+func (c *recordCollector) Enabled(_ context.Context, l slog.Level) bool { return l >= c.level }
+
+func (c *recordCollector) Handle(_ context.Context, r slog.Record) error {
+	c.records = append(c.records, r)
+	return nil
+}
+
+func (c *recordCollector) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *recordCollector) WithGroup(string) slog.Handler      { return c }
+
+func recordAttrs(r slog.Record) map[string]string {
+	attrs := map[string]string{}
+	r.Attrs(func(a slog.Attr) bool {
+		attrs[a.Key] = a.Value.String()
+		return true
+	})
+	return attrs
+}
+
+func TestMalformedLogOnce(t *testing.T) {
+	c := &recordCollector{level: slog.LevelDebug}
+	p := NewParser()
+	p.LineToEvents("no colon here", *nopSampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, slog.New(c))
+
+	if len(c.records) != 1 {
+		t.Fatalf("got %d records, want exactly 1", len(c.records))
+	}
+	r := c.records[0]
+	if r.Level != LevelMalformed {
+		t.Errorf("got level %v, want %v", r.Level, LevelMalformed)
+	}
+	attrs := recordAttrs(r)
+	if attrs["reason"] != "malformed_line" || attrs["example"] != "no colon here" {
+		t.Errorf("unexpected attributes: %v", attrs)
+	}
+}
+
+func TestMalformedLogInfoLevel(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	p := NewParser()
+	p.EnableDogstatsdParsing()
+	for _, l := range []string{"no colon here", "m:abc|c", "m:1|c|#novalue", "m:1|c|@oops"} {
+		p.LineToEvents(l, *nopSampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, logger)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("expected no logs at info level, got:\n%s", buf.String())
+	}
+	if logger.Enabled(context.Background(), LevelMalformed) {
+		t.Error("LevelMalformed should be disabled at info level")
+	}
+}
+
+func TestMalformedLogKeepsSpecificMessage(t *testing.T) {
+	c := &recordCollector{level: slog.LevelDebug}
+	logger := slog.New(c)
+	p := NewParser()
+
+	events := p.LineToEvents("m:1|c|@oops", *nopSampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, logger)
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want the counter to still be emitted", len(events))
+	}
+	if len(c.records) != 1 {
+		t.Fatalf("got %d records, want 1", len(c.records))
+	}
+	if got := c.records[0].Message; got != "Invalid sampling factor" {
+		t.Errorf("got message %q", got)
+	}
+	if got := recordAttrs(c.records[0])["reason"]; got != "invalid_sample_factor" {
+		t.Errorf("got reason %q", got)
+	}
+}
+
+func TestLogMalformedTruncatesOnRuneBoundary(t *testing.T) {
+	// The three byte rune starts at byte 255, so it straddles the 256 byte cut.
+	example := strings.Repeat("a", 255) + "€" + strings.Repeat("b", 10)
+	c := &recordCollector{level: slog.LevelDebug}
+	logMalformed(slog.New(c), "malformed_line", "bad line", example)
+
+	if len(c.records) != 1 {
+		t.Fatalf("got %d records, want 1", len(c.records))
+	}
+	got := recordAttrs(c.records[0])["example"]
+	if !utf8.ValidString(got) {
+		t.Errorf("example is not valid UTF-8: %q", got)
+	}
+	if !strings.HasSuffix(got, "...") {
+		t.Errorf("example %q has no ... suffix", got)
+	}
+	if want := strings.Repeat("a", 255) + "..."; got != want {
+		t.Errorf("got %d byte example, want the rune dropped entirely", len(got))
+	}
+
+	// Input that fits is passed through untouched.
+	c.records = nil
+	logMalformed(slog.New(c), "malformed_line", "bad line", strings.Repeat("a", maxExampleLen))
+	if got := recordAttrs(c.records[0])["example"]; len(got) != maxExampleLen {
+		t.Errorf("got %d bytes, want %d", len(got), maxExampleLen)
+	}
+}
+
+func TestLogMalformedNoAllocsWhenDisabled(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	example := strings.Repeat("x", 1000)
+	allocs := testing.AllocsPerRun(100, func() {
+		logMalformed(logger, "malformed_line", "bad line", example)
+	})
+	if allocs != 0 {
+		t.Errorf("got %v allocs, want 0", allocs)
+	}
+}
+
+func TestMalformedLogIllegalEvent(t *testing.T) {
+	c := &recordCollector{level: slog.LevelDebug}
+	p := NewParser()
+
+	// Sets parse fine but buildEvent rejects them.
+	events := p.LineToEvents("m:1|s", *nopSampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, slog.New(c))
+	if len(events) != 0 {
+		t.Fatalf("got %d events, want 0", len(events))
+	}
+	if len(c.records) != 1 {
+		t.Fatalf("got %d records, want 1", len(c.records))
+	}
+	if got := c.records[0].Message; got != "Error building event" {
+		t.Errorf("got message %q", got)
+	}
+	attrs := recordAttrs(c.records[0])
+	if attrs["reason"] != "illegal_event" || attrs["example"] != "m:1|s" || attrs["error"] == "" {
+		t.Errorf("unexpected attrs %v", attrs)
+	}
+}
+
+func TestLogMalformedErrorNoAllocsWhenDisabled(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	err := fmt.Errorf("bad stat type %s", "x")
+	allocs := testing.AllocsPerRun(100, func() {
+		logMalformedError(logger, "illegal_event", "Error building event", "m:1|x", err)
+	})
+	if allocs != 0 {
+		t.Errorf("got %v allocs, want 0", allocs)
 	}
 }
