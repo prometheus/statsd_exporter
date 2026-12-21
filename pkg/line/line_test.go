@@ -922,6 +922,43 @@ func TestLineToEvents(t *testing.T) {
 				},
 			},
 		},
+		// DogStatsD v1.5 External Data (|e:) and cardinality (|card:) fields are dropped.
+		"dogstatsd v1.5 external data and container ID": {
+			in: "requests:100|c|@0.5|#service:web|c:abc123|e:it-false,cn-app,pu-1234",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "requests",
+					CValue:      200,
+					CLabels: map[string]string{
+						"service": "web", "container_id": "abc123",
+						"external_data_init": "false", "external_data_container_name": "app", "external_data_pod_uid": "1234",
+					},
+				},
+			},
+		},
+		"dogstatsd cardinality field": {
+			in: "foo:42|g|#a:b|card:low",
+			out: event.Events{
+				&event.GaugeEvent{
+					GMetricName: "foo",
+					GValue:      42,
+					GLabels:     map[string]string{"a": "b", "cardinality": "low"},
+				},
+			},
+		},
+		"dogstatsd container ID, external data, cardinality and timestamp": {
+			in: "foo:7|c|#a:b|c:abc123|e:it-false,cn-app|card:none|T1656581400",
+			out: event.Events{
+				&event.CounterEvent{
+					CMetricName: "foo",
+					CValue:      7,
+					CLabels: map[string]string{
+						"a": "b", "container_id": "abc123",
+						"external_data_init": "false", "external_data_container_name": "app", "cardinality": "none",
+					},
+				},
+			},
+		},
 		"malformed line with too many components": {
 			in:  "foo:100|c|@0.1|#tag1:value|c:container|extra:component",
 			out: event.Events{},
