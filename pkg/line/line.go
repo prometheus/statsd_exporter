@@ -41,17 +41,37 @@ func logMalformed(logger *slog.Logger, reason, msg, example string) {
 	if !logger.Enabled(ctx, LevelMalformed) {
 		return
 	}
-	if len(example) > maxExampleLen {
-		n := maxExampleLen
-		for n > 0 && !utf8.RuneStart(example[n]) {
-			n--
-		}
-		example = example[:n] + "..."
+	logger.LogAttrs(ctx, LevelMalformed, msg,
+		slog.String("reason", reason),
+		slog.String("example", truncateExample(example)),
+	)
+}
+
+// logMalformedError is logMalformed for input rejected with an error. The
+// error text is only read once the level is known to be enabled.
+func logMalformedError(logger *slog.Logger, reason, msg, example string, err error) {
+	ctx := context.Background()
+	if !logger.Enabled(ctx, LevelMalformed) {
+		return
 	}
 	logger.LogAttrs(ctx, LevelMalformed, msg,
 		slog.String("reason", reason),
-		slog.String("example", example),
+		slog.String("example", truncateExample(example)),
+		slog.String("error", err.Error()),
 	)
+}
+
+// truncateExample cuts example to at most maxExampleLen bytes on a rune
+// boundary and marks the cut with "...".
+func truncateExample(example string) string {
+	if len(example) <= maxExampleLen {
+		return example
+	}
+	n := maxExampleLen
+	for n > 0 && !utf8.RuneStart(example[n]) {
+		n--
+	}
+	return example[:n] + "..."
 }
 
 // Parser is a struct to hold configuration for parsing behavior
@@ -378,7 +398,7 @@ samples:
 		for i := 0; i < multiplyEvents; i++ {
 			event, err := buildEvent(statType, metric, value, relative, labels)
 			if err != nil {
-				logMalformed(logger, "illegal_event", "Error building event: "+err.Error(), line)
+				logMalformedError(logger, "illegal_event", "Error building event", line, err)
 				sampleErrors.WithLabelValues("illegal_event").Inc()
 				continue
 			}

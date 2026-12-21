@@ -16,6 +16,7 @@ package line
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"reflect"
@@ -3791,6 +3792,38 @@ func TestLogMalformedNoAllocsWhenDisabled(t *testing.T) {
 	example := strings.Repeat("x", 1000)
 	allocs := testing.AllocsPerRun(100, func() {
 		logMalformed(logger, "malformed_line", "bad line", example)
+	})
+	if allocs != 0 {
+		t.Errorf("got %v allocs, want 0", allocs)
+	}
+}
+
+func TestMalformedLogIllegalEvent(t *testing.T) {
+	c := &recordCollector{level: slog.LevelDebug}
+	p := NewParser()
+
+	// Sets parse fine but buildEvent rejects them.
+	events := p.LineToEvents("m:1|s", *nopSampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, slog.New(c))
+	if len(events) != 0 {
+		t.Fatalf("got %d events, want 0", len(events))
+	}
+	if len(c.records) != 1 {
+		t.Fatalf("got %d records, want 1", len(c.records))
+	}
+	if got := c.records[0].Message; got != "Error building event" {
+		t.Errorf("got message %q", got)
+	}
+	attrs := recordAttrs(c.records[0])
+	if attrs["reason"] != "illegal_event" || attrs["example"] != "m:1|s" || attrs["error"] == "" {
+		t.Errorf("unexpected attrs %v", attrs)
+	}
+}
+
+func TestLogMalformedErrorNoAllocsWhenDisabled(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	err := fmt.Errorf("bad stat type %s", "x")
+	allocs := testing.AllocsPerRun(100, func() {
+		logMalformedError(logger, "illegal_event", "Error building event", "m:1|x", err)
 	})
 	if allocs != 0 {
 		t.Errorf("got %v allocs, want 0", allocs)
