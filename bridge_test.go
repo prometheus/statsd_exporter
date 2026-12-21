@@ -692,6 +692,69 @@ func TestHandlePacket(t *testing.T) {
 	}
 }
 
+func TestHandlePacketLinesReceived(t *testing.T) {
+	scenarios := []struct {
+		name  string
+		in    string
+		lines float64
+	}{
+		{name: "single line", in: "foo:1|c", lines: 1},
+		{name: "single line with trailing newline", in: "foo:1|c\n", lines: 1},
+		{name: "multiple lines", in: "foo:1|c\nbar:2|c", lines: 2},
+		{name: "multiple lines with trailing newline", in: "foo:1|c\nbar:2|c\n", lines: 2},
+		{name: "empty line in the middle is counted", in: "foo:1|c\n\nbar:2|c", lines: 3},
+		{name: "only one trailing newline is stripped", in: "foo:1|c\n\n", lines: 2},
+		{name: "newline only", in: "\n", lines: 1},
+	}
+
+	newHandlers := map[string]func(linesReceived prometheus.Counter) statsDPacketHandler{
+		"udp": func(linesReceived prometheus.Counter) statsDPacketHandler {
+			return &listener.StatsDUDPListener{
+				Logger:          promslog.NewNopLogger(),
+				LineParser:      line.NewParser(),
+				LinesReceived:   linesReceived,
+				SampleErrors:    *sampleErrors,
+				SamplesReceived: samplesReceived,
+				TagErrors:       tagErrors,
+				TagsReceived:    tagsReceived,
+			}
+		},
+		"unixgram": func(linesReceived prometheus.Counter) statsDPacketHandler {
+			return &listener.StatsDUnixgramListener{
+				Logger:          promslog.NewNopLogger(),
+				LineParser:      line.NewParser(),
+				UnixgramPackets: unixgramPackets,
+				LinesReceived:   linesReceived,
+				SampleErrors:    *sampleErrors,
+				SamplesReceived: samplesReceived,
+				TagErrors:       tagErrors,
+				TagsReceived:    tagsReceived,
+			}
+		},
+	}
+
+	for _, s := range scenarios {
+		for proto, newHandler := range newHandlers {
+			t.Run(proto+"/"+s.name, func(t *testing.T) {
+				linesReceived := prometheus.NewCounter(prometheus.CounterOpts{Name: "lines_received"})
+				h := newHandler(linesReceived)
+				events := make(chan event.Events, 32)
+				h.SetEventHandler(&event.UnbufferedEventHandler{C: events})
+
+				h.HandlePacket([]byte(s.in))
+
+				m := &dto.Metric{}
+				if err := linesReceived.Write(m); err != nil {
+					t.Fatalf("failed to read counter: %v", err)
+				}
+				if got := m.GetCounter().GetValue(); got != s.lines {
+					t.Errorf("expected %v lines received, got %v", s.lines, got)
+				}
+			})
+		}
+	}
+}
+
 type statsDPacketHandler interface {
 	HandlePacket(packet []byte)
 	SetEventHandler(eh event.EventHandler)
