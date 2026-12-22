@@ -289,10 +289,27 @@ func (b *Exporter) handleEvent(thisEvent event.Event) {
 	}
 }
 
+// NewExporter returns an Exporter that stores its metrics in a new
+// registry.Registry. Use NewExporterWithActiveVectors to also track the number
+// of active metric vectors.
 func NewExporter(reg prometheus.Registerer, mapper *mapper.MetricMapper, logger *slog.Logger, eventsActions *prometheus.CounterVec, eventsUnmapped prometheus.Counter, errorEventStats, eventStats, conflictingEventStats *prometheus.CounterVec, metricsCount *prometheus.GaugeVec) *Exporter {
+	return NewExporterWithActiveVectors(reg, mapper, logger, eventsActions, eventsUnmapped, errorEventStats, eventStats, conflictingEventStats, metricsCount, nil)
+}
+
+// NewExporterWithActiveVectors is like NewExporter, but the exporter's registry
+// also maintains activeVectors as the current number of metric vectors that
+// have at least one time series. The gauge needs a single label, the metric
+// type. A nil gauge disables the count.
+//
+// The count is kept by the registry created here, not by the Exporter. If
+// Exporter.Registry is replaced with a wrapper around that registry, the gauge
+// stays correct only for the operations the wrapper delegates. If it is
+// replaced with a different implementation, that implementation has to do its
+// own accounting; the gauge does not follow it.
+func NewExporterWithActiveVectors(reg prometheus.Registerer, mapper *mapper.MetricMapper, logger *slog.Logger, eventsActions *prometheus.CounterVec, eventsUnmapped prometheus.Counter, errorEventStats, eventStats, conflictingEventStats *prometheus.CounterVec, metricsCount, activeVectors *prometheus.GaugeVec) *Exporter {
 	return &Exporter{
 		Mapper:                mapper,
-		Registry:              registry.NewRegistry(reg, mapper),
+		Registry:              registry.NewRegistryWithActiveVectors(reg, mapper, activeVectors),
 		Logger:                logger,
 		EventsActions:         eventsActions,
 		EventsUnmapped:        eventsUnmapped,

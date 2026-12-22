@@ -65,16 +65,19 @@ func NewRegistry(reg prometheus.Registerer, mapper *mapper.MetricMapper) *Regist
 	}
 }
 
-// SetActiveVectorsGauge makes the registry maintain g as the current number
-// of metric vectors that have at least one time series, labelled by metric
-// type ("counter", "gauge", "histogram", "summary"). A vector is one metric
-// name with one set of label names; it counts once however many label values
-// it has, and stops counting when its last series expires or is cleared.
+// NewRegistryWithActiveVectors is like NewRegistry, but the returned registry
+// also maintains activeVectors as the current number of metric vectors that
+// have at least one time series, labelled by metric type ("counter", "gauge",
+// "histogram", "summary"). A vector is one metric name with one set of label
+// names; it counts once however many label values it has, and stops counting
+// when its last series expires or is cleared.
 //
-// g needs a single label, the type. It should be set before the registry is
-// used. Without it the registry keeps no such count.
-func (r *Registry) SetActiveVectorsGauge(g *prometheus.GaugeVec) {
-	r.activeVectors = g
+// activeVectors needs a single label, the type. If it is nil the registry
+// keeps no such count.
+func NewRegistryWithActiveVectors(reg prometheus.Registerer, mapper *mapper.MetricMapper, activeVectors *prometheus.GaugeVec) *Registry {
+	r := NewRegistry(reg, mapper)
+	r.activeVectors = activeVectors
+	return r
 }
 
 // metricTypeLabel is the value of the type label for self-metrics.

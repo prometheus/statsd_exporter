@@ -235,9 +235,9 @@ func TestActiveVectorsGauge(t *testing.T) {
 	}()
 	clock.ClockInstance = &clock.Clock{Instant: time.Unix(0, 0)}
 
-	r, _, metricsCount := newTestRegistry()
+	_, reg, metricsCount := newTestRegistry()
 	active := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "active_vectors"}, []string{"type"})
-	r.SetActiveVectorsGauge(active)
+	r := NewRegistryWithActiveVectors(reg, &mapper.MetricMapper{}, active)
 	ttl := &mapper.MetricMapping{Ttl: time.Second}
 
 	// Two series of one vector count once; another label set is another vector.
@@ -278,7 +278,7 @@ func TestActiveVectorsGauge(t *testing.T) {
 	clock.ClockInstance.Instant = time.Unix(3, 0)
 	_, err = r.GetCounter("active_counter", prometheus.Labels{"env": "b"}, "help", ttl, metricsCount)
 	assertNoErr(t, err)
-	clock.ClockInstance.Instant = time.Unix(3, 500)
+	clock.ClockInstance.Instant = time.Unix(3, int64(500*time.Millisecond))
 	r.RemoveStaleMetrics() // env=a expired, env=b did not
 	if got := activeVectors(t, active, "counter"); got != 1 {
 		t.Fatalf("with one live series: counter = %v, want 1", got)
@@ -296,9 +296,8 @@ func TestActiveVectorsGauge(t *testing.T) {
 }
 
 func TestActiveVectorsGaugeHolderWithoutReset(t *testing.T) {
-	r, _, _ := newTestRegistry()
 	active := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "active_vectors"}, []string{"type"})
-	r.SetActiveVectorsGauge(active)
+	r := NewRegistryWithActiveVectors(prometheus.NewRegistry(), &mapper.MetricMapper{}, active)
 
 	holder := &deleteOnlyHolder{}
 	for _, value := range []string{"a", "b"} {

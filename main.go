@@ -44,7 +44,6 @@ import (
 	"github.com/prometheus/statsd_exporter/pkg/mapper"
 	"github.com/prometheus/statsd_exporter/pkg/mappercache/lru"
 	"github.com/prometheus/statsd_exporter/pkg/mappercache/randomreplacement"
-	"github.com/prometheus/statsd_exporter/pkg/registry"
 	"github.com/prometheus/statsd_exporter/pkg/relay"
 )
 
@@ -358,10 +357,7 @@ func main() {
 		}
 	}
 
-	exporter := exporter.NewExporter(prometheus.DefaultRegisterer, thisMapper, logger, eventsActions, eventsUnmapped, errorEventStats, eventStats, conflictingEventStats, metricsCount)
-	if r, ok := exporter.Registry.(*registry.Registry); ok {
-		r.SetActiveVectorsGauge(activeMetricVectors)
-	}
+	exporter := exporter.NewExporterWithActiveVectors(prometheus.DefaultRegisterer, thisMapper, logger, eventsActions, eventsUnmapped, errorEventStats, eventStats, conflictingEventStats, metricsCount, activeMetricVectors)
 
 	if *checkConfig {
 		logger.Info("Configuration check successful, exiting")
