@@ -707,24 +707,24 @@ func TestHandlePacketLinesReceived(t *testing.T) {
 		{name: "newline only", in: "\n", lines: 1},
 	}
 
-	newHandlers := map[string]func(linesReceived prometheus.Counter) statsDPacketHandler{
-		"udp": func(linesReceived prometheus.Counter) statsDPacketHandler {
+	newHandlers := map[string]func(counter prometheus.Counter) statsDPacketHandler{
+		"udp": func(counter prometheus.Counter) statsDPacketHandler {
 			return &listener.StatsDUDPListener{
 				Logger:          promslog.NewNopLogger(),
 				LineParser:      line.NewParser(),
-				LinesReceived:   linesReceived,
+				LinesReceived:   counter,
 				SampleErrors:    *sampleErrors,
 				SamplesReceived: samplesReceived,
 				TagErrors:       tagErrors,
 				TagsReceived:    tagsReceived,
 			}
 		},
-		"unixgram": func(linesReceived prometheus.Counter) statsDPacketHandler {
+		"unixgram": func(counter prometheus.Counter) statsDPacketHandler {
 			return &listener.StatsDUnixgramListener{
 				Logger:          promslog.NewNopLogger(),
 				LineParser:      line.NewParser(),
 				UnixgramPackets: unixgramPackets,
-				LinesReceived:   linesReceived,
+				LinesReceived:   counter,
 				SampleErrors:    *sampleErrors,
 				SamplesReceived: samplesReceived,
 				TagErrors:       tagErrors,
@@ -736,15 +736,15 @@ func TestHandlePacketLinesReceived(t *testing.T) {
 	for _, s := range scenarios {
 		for proto, newHandler := range newHandlers {
 			t.Run(proto+"/"+s.name, func(t *testing.T) {
-				linesReceived := prometheus.NewCounter(prometheus.CounterOpts{Name: "lines_received"})
-				h := newHandler(linesReceived)
+				counter := prometheus.NewCounter(prometheus.CounterOpts{Name: "lines_received"})
+				h := newHandler(counter)
 				events := make(chan event.Events, 32)
 				h.SetEventHandler(&event.UnbufferedEventHandler{C: events})
 
 				h.HandlePacket([]byte(s.in))
 
 				m := &dto.Metric{}
-				if err := linesReceived.Write(m); err != nil {
+				if err := counter.Write(m); err != nil {
 					t.Fatalf("failed to read counter: %v", err)
 				}
 				if got := m.GetCounter().GetValue(); got != s.lines {
