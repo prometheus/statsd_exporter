@@ -38,7 +38,9 @@ func NewTemplateFormatter(template string, captureCount int) *TemplateFormatter 
 	}
 
 	var indexes []int
-	valueFormatter := template
+	// The formatter is later passed to fmt.Sprintf, so a literal % in the
+	// template has to be escaped.
+	valueFormatter := strings.ReplaceAll(template, "%", "%%")
 	for _, match := range matches {
 		idx, err := strconv.Atoi(match[len(match)-1])
 		if err != nil || idx > captureCount || idx < 0 {
@@ -51,6 +53,10 @@ func NewTemplateFormatter(template string, captureCount int) *TemplateFormatter 
 			// original metric name and is represented here as index -1
 			indexes = append(indexes, idx-1)
 		}
+	}
+	if len(indexes) == 0 {
+		// Format returns fmtString as it is when there is nothing to substitute.
+		valueFormatter = strings.ReplaceAll(valueFormatter, "%%", "%")
 	}
 	return &TemplateFormatter{
 		captureIndexes: indexes,
