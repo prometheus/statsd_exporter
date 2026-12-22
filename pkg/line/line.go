@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -330,7 +331,9 @@ samples:
 		}
 
 		value, err := strconv.ParseFloat(valueStr, 64)
-		if err != nil {
+		// ParseFloat accepts NaN and Inf. One such sample would stick in a
+		// counter or in the sum of a histogram until the series is removed.
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 			logMalformed(logger, "malformed_value", "bad value", line)
 			sampleErrors.WithLabelValues("malformed_value").Inc()
 			continue
