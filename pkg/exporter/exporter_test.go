@@ -1377,6 +1377,25 @@ func TestClearMetricsAfterListenStops(t *testing.T) {
 	}
 }
 
+func TestNewExporterWithActiveVectors(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	testMapper := mapper.MetricMapper{}
+	active := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "active_vectors"}, []string{"type"})
+	ex := NewExporterWithActiveVectors(reg, &testMapper, promslog.NewNopLogger(), eventsActions, eventsUnmapped, errorEventStats, eventStats, conflictingEventStats, metricsCount, active)
+	events := make(chan event.Events, 1)
+	events <- event.Events{&event.CounterEvent{CMetricName: "active_vectors_counter", CValue: 1}}
+	close(events)
+	ex.Listen(events)
+
+	var m dto.Metric
+	if err := active.WithLabelValues("counter").Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GetGauge().GetValue(); got != 1 {
+		t.Fatalf("active counter vectors = %v, want 1", got)
+	}
+}
+
 func TestClearMetricsUnsupportedRegistry(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	testMapper := mapper.MetricMapper{}

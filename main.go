@@ -175,6 +175,13 @@ var (
 		},
 		[]string{"type"},
 	)
+	activeMetricVectors = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "statsd_exporter_active_metric_vectors",
+			Help: "Current number of metric vectors that have at least one active time series.",
+		},
+		[]string{"type"},
+	)
 )
 
 // malformedLimiter is a lock-free GCRA rate limiter. It lets up to n events
@@ -452,7 +459,7 @@ func main() {
 		}
 	}
 
-	exporter := exporter.NewExporter(prometheus.DefaultRegisterer, thisMapper, logger, eventsActions, eventsUnmapped, errorEventStats, eventStats, conflictingEventStats, metricsCount)
+	exporter := exporter.NewExporterWithActiveVectors(prometheus.DefaultRegisterer, thisMapper, logger, eventsActions, eventsUnmapped, errorEventStats, eventStats, conflictingEventStats, metricsCount, activeMetricVectors)
 
 	if *checkConfig {
 		logger.Info("Configuration check successful, exiting")
