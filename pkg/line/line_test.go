@@ -3826,8 +3826,8 @@ func TestMalformedLogIllegalEvent(t *testing.T) {
 	c := &recordCollector{level: slog.LevelDebug}
 	p := NewParser()
 
-	// Sets parse fine but buildEvent rejects them.
-	events := p.LineToEvents("m:1|s", *nopSampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, slog.New(c))
+	// An unknown stat type parses fine but buildEvent rejects it.
+	events := p.LineToEvents("m:1|x", *nopSampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, slog.New(c))
 	if len(events) != 0 {
 		t.Fatalf("got %d events, want 0", len(events))
 	}
@@ -3838,7 +3838,7 @@ func TestMalformedLogIllegalEvent(t *testing.T) {
 		t.Errorf("got message %q", got)
 	}
 	attrs := recordAttrs(c.records[0])
-	if attrs["reason"] != "illegal_event" || attrs["example"] != "m:1|s" || attrs["error"] == "" {
+	if attrs["reason"] != "illegal_event" || attrs["example"] != "m:1|x" || attrs["error"] == "" {
 		t.Errorf("unexpected attrs %v", attrs)
 	}
 }
