@@ -428,6 +428,88 @@ mappings:
 			},
 		},
 		{
+			testName: "Glob match that is a prefix of an earlier match",
+			config: `
+mappings:
+- match: test.*.*
+  name: "long"
+  labels:
+    first: "$1"
+    second: "$2"
+- match: test.*
+  name: "short"
+  labels:
+    first: "$1"
+- match: literal.a.b
+  name: "literal_long"
+  labels:
+    rule: "long"
+- match: literal.a
+  name: "literal_short"
+  labels:
+    rule: "short"
+`,
+			mappings: mappings{
+				{
+					statsdMetric: "test.a.b",
+					name:         "long",
+					labels: map[string]string{
+						"first":  "a",
+						"second": "b",
+					},
+				},
+				{
+					statsdMetric: "test.a",
+					name:         "short",
+					labels: map[string]string{
+						"first": "a",
+					},
+				},
+				{
+					statsdMetric: "literal.a.b",
+					name:         "literal_long",
+					labels: map[string]string{
+						"rule": "long",
+					},
+				},
+				{
+					statsdMetric: "literal.a",
+					name:         "literal_short",
+					labels: map[string]string{
+						"rule": "short",
+					},
+				},
+			},
+		},
+		{
+			testName: "Repeated glob match keeps the priority of the first rule",
+			config: `
+mappings:
+- match: test.*
+  name: "first"
+  labels:
+    rule: "first"
+- match: "*.a"
+  name: "second"
+  labels:
+    rule: "second"
+- match: test.*
+  match_metric_type: counter
+  name: "third"
+  labels:
+    rule: "third"
+`,
+			mappings: mappings{
+				{
+					statsdMetric: "test.a",
+					name:         "first",
+					labels: map[string]string{
+						"rule": "first",
+					},
+				},
+			},
+		},
+		{
 			testName: "Config with bad metric line",
 			config: `---
 mappings:
