@@ -1717,3 +1717,56 @@ func TestSetFlush(t *testing.T) {
 		t.Fatal("An empty set should be forgotten after reporting 0")
 	}
 }
+
+// TestSetFlushOutlivesShortTTL checks that a set whose TTL is shorter than the
+// flush interval still publishes its count, and that the TTL restarts when the
+// count is published.
+func TestSetFlushOutlivesShortTTL(t *testing.T) {
+	clockInstance := clock.ClockInstance
+	clock.ClockInstance = &clock.Clock{Instant: time.Unix(0, 0)}
+	defer func() {
+		clock.ClockInstance = clockInstance
+	}()
+
+	reg := prometheus.NewRegistry()
+	testMapper := mapper.MetricMapper{}
+	if err := testMapper.InitFromYAMLString("defaults:\n  ttl: 10s\nmappings: []\n"); err != nil {
+		t.Fatalf("Config load error: %v", err)
+	}
+	ex := NewExporter(reg, &testMapper, promslog.NewNopLogger(), eventsActions, eventsUnmapped, errorEventStats, eventStats, conflictingEventStats, metricsCount)
+
+	value := func() *float64 {
+		t.Helper()
+		metrics, err := reg.Gather()
+		if err != nil {
+			t.Fatalf("Cannot gather: %v", err)
+		}
+		return getFloat64(metrics, "active_users", prometheus.Labels{})
+	}
+
+	for _, v := range []string{"a", "b", "a"} {
+		ex.handleEvent(&event.SetEvent{SMetricName: "active_users", SValue: v, SLabels: map[string]string{}})
+	}
+
+	clock.ClockInstance.Instant = time.Unix(11, 0)
+	ex.Registry.RemoveStaleMetrics()
+
+	clock.ClockInstance.Instant = time.Unix(60, 0)
+	ex.FlushSets()
+	if got := value(); got == nil || *got != 2 {
+		t.Fatalf("Expected the flush to publish 2 after the gauge expired, got %v", got)
+	}
+
+	// The flush restarted the TTL, so the gauge survives until 10s after it.
+	clock.ClockInstance.Instant = time.Unix(65, 0)
+	ex.Registry.RemoveStaleMetrics()
+	if got := value(); got == nil || *got != 2 {
+		t.Fatalf("Expected the gauge to be kept 5s after the flush, got %v", got)
+	}
+
+	clock.ClockInstance.Instant = time.Unix(71, 0)
+	ex.Registry.RemoveStaleMetrics()
+	if got := value(); got != nil {
+		t.Fatalf("Expected the gauge to expire 10s after the flush, got %v", *got)
+	}
+}

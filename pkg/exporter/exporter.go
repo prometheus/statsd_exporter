@@ -92,10 +92,14 @@ type Exporter struct {
 }
 
 // setState tracks the distinct values one StatsD set received since the last
-// flush, and the gauge the count is published on.
+// flush, and what is needed to publish the count on its gauge.
 type setState struct {
-	gauge  prometheus.Gauge
-	values map[string]struct{}
+	metricName string
+	labels     prometheus.Labels
+	help       string
+	mapping    *mapper.MetricMapping
+	gauge      prometheus.Gauge
+	values     map[string]struct{}
 }
 
 // Listen handles all events sent to the given channel sequentially. It
@@ -323,7 +327,7 @@ func (b *Exporter) handleEvent(thisEvent event.Event) {
 	case *event.SetEvent:
 		gauge, err := b.Registry.GetGauge(metricName, prometheusLabels, help, mapping, b.MetricsCount)
 		if err == nil {
-			b.addToSet(metricName, prometheusLabels, gauge, ev.SValue)
+			b.addToSet(metricName, prometheusLabels, help, mapping, gauge, ev.SValue)
 			b.EventStats.WithLabelValues("set").Inc()
 		} else {
 			b.Logger.Debug(regErrF, "metric", metricName, "error", err)
@@ -338,7 +342,7 @@ func (b *Exporter) handleEvent(thisEvent event.Event) {
 
 // addToSet records value as a member of the set identified by metricName and
 // labels.
-func (b *Exporter) addToSet(metricName string, labels prometheus.Labels, gauge prometheus.Gauge, value string) {
+func (b *Exporter) addToSet(metricName string, labels prometheus.Labels, help string, mapping *mapper.MetricMapping, gauge prometheus.Gauge, value string) {
 	if b.sets == nil {
 		b.sets = map[string]*setState{}
 	}
@@ -349,8 +353,12 @@ func (b *Exporter) addToSet(metricName string, labels prometheus.Labels, gauge p
 		state = &setState{values: map[string]struct{}{}}
 		b.sets[key] = state
 	}
-	// The registry can hand out a new gauge after the old one expired, so
-	// always publish on the latest one.
+	// Keep what the latest event resolved to, so the flush registers the
+	// gauge the same way.
+	state.metricName = metricName
+	state.labels = labels
+	state.help = help
+	state.mapping = mapping
 	state.gauge = gauge
 	state.values[value] = struct{}{}
 }
@@ -359,13 +367,26 @@ func (b *Exporter) addToSet(metricName string, labels prometheus.Labels, gauge p
 // values it received since the previous flush, and empties the sets. A set
 // that received nothing reports 0 once and is then forgotten until it
 // receives a value again. Listen calls it every SetFlushInterval.
+//
+// Publishing a nonempty set counts as an update of its gauge: the gauge is
+// fetched from the registry again, which restarts its TTL and recreates it if
+// it expired since the set's first value arrived.
 func (b *Exporter) FlushSets() {
 	for key, state := range b.sets {
-		state.gauge.Set(float64(len(state.values)))
 		if len(state.values) == 0 {
+			state.gauge.Set(0)
 			delete(b.sets, key)
 			continue
 		}
+		gauge, err := b.Registry.GetGauge(state.metricName, state.labels, state.help, state.mapping, b.MetricsCount)
+		if err != nil {
+			b.Logger.Debug(regErrF, "metric", state.metricName, "error", err)
+			b.ConflictingEventStats.WithLabelValues("set", state.metricName).Inc()
+			delete(b.sets, key)
+			continue
+		}
+		state.gauge = gauge
+		gauge.Set(float64(len(state.values)))
 		state.values = map[string]struct{}{}
 	}
 }
