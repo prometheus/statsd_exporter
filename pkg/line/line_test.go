@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/promslog"
 
 	"github.com/prometheus/statsd_exporter/pkg/event"
@@ -3827,5 +3828,38 @@ func TestLogMalformedErrorNoAllocsWhenDisabled(t *testing.T) {
 	})
 	if allocs != 0 {
 		t.Errorf("got %v allocs, want 0", allocs)
+	}
+}
+
+func TestLineToEventsNonFiniteValue(t *testing.T) {
+	parser := NewParser()
+
+	for _, in := range []string{
+		"foo:NaN|c",
+		"foo:nan|g",
+		"foo:NaN|ms",
+		"foo:NaN|h",
+		"foo:Inf|c",
+		"foo:+Inf|g",
+		"foo:-Infinity|d",
+	} {
+		t.Run(in, func(t *testing.T) {
+			sampleErrors := prometheus.NewCounterVec(
+				prometheus.CounterOpts{Name: "statsd_exporter_sample_errors_total"},
+				[]string{"reason"},
+			)
+
+			events := parser.LineToEvents(in, *sampleErrors, nopSamplesReceived, nopTagErrors, nopTagsReceived, nopLogger)
+			if len(events) != 0 {
+				t.Errorf("got %d events, want 0", len(events))
+			}
+			var m dto.Metric
+			if err := sampleErrors.WithLabelValues("malformed_value").Write(&m); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.GetCounter().GetValue(); got != 1 {
+				t.Errorf("got %v malformed_value errors, want 1", got)
+			}
+		})
 	}
 }
