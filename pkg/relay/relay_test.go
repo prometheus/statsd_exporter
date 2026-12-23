@@ -108,6 +108,34 @@ func TestRelay_RelayLine(t *testing.T) {
 	}
 }
 
+func TestRelay_KeepsRelayingAfterSendError(t *testing.T) {
+	clock.ClockInstance = nil
+
+	r, err := NewRelay(promslog.NewNopLogger(), "localhost:1161", 200)
+	if err != nil {
+		t.Fatalf("Did not expect error while creating relay: %v", err)
+	}
+	// Every send fails from now on.
+	if err := r.conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The buffer fills after 25 lines and its send fails. The relay must keep
+	// reading lines; if it stops, bufferChannel fills up and RelayLine blocks.
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 1000; i++ {
+			r.RelayLine("foo:1|c")
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RelayLine blocked: the relay stopped after a failed send")
+	}
+}
+
 // getFloat64 search for metric by name in array of MetricFamily and then search a value by labels.
 // Method returns a value or nil if metric is not found.
 func getFloat64(metrics []*dto.MetricFamily, name string, labels prometheus.Labels) *float64 {
