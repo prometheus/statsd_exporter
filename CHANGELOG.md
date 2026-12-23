@@ -4,6 +4,7 @@
 * [ENHANCEMENT][library] Log up to `--statsd.malformed-log-per-minute` warnings per minute, each with an example, for malformed StatsD input. `pkg/line` now logs malformed input at the new `line.LevelMalformed` level instead of at debug level ([#772](https://github.com/prometheus/statsd_exporter/pull/772))
 * [BUGFIX] Accept single character label names in mapping configuration ([#770](https://github.com/prometheus/statsd_exporter/pull/770))
 * [BUGFIX] Reject samples with a `NaN` or infinite value, which made counters and the sums of histograms and summaries unusable until the series was removed ([#789](https://github.com/prometheus/statsd_exporter/pull/789))
+* [BUGFIX] Do not count the trailing newline of UDP and unixgram packets as an extra line in `statsd_exporter_lines_total` ([#786](https://github.com/prometheus/statsd_exporter/pull/786))
 
 ## 0.31.0 / 2026-09-02
 

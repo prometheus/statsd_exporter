@@ -16,6 +16,7 @@ package listener
 import (
 	"bufio"
 	"io"
+	"iter"
 	"log/slog"
 	"net"
 	"os"
@@ -29,6 +30,12 @@ import (
 
 type Parser interface {
 	LineToEvents(line string, sampleErrors prometheus.CounterVec, samplesReceived, tagErrors, tagsReceived prometheus.Counter, logger *slog.Logger) event.Events
+}
+
+// splitPacketLines yields lines from a datagram, ignoring a single trailing newline
+// so that line counting matches the TCP listener's bufio.ReadLine behaviour.
+func splitPacketLines(packet []byte) iter.Seq[string] {
+	return strings.SplitSeq(strings.TrimSuffix(string(packet), "\n"), "\n")
 }
 
 type StatsDUDPListener struct {
@@ -91,8 +98,7 @@ func (l *StatsDUDPListener) ProcessUdpPacketQueue() {
 }
 
 func (l *StatsDUDPListener) HandlePacket(packet []byte) {
-	lines := strings.Split(string(packet), "\n")
-	for _, line := range lines {
+	for line := range splitPacketLines(packet) {
 		l.Logger.Debug("Incoming line", "proto", "udp", "line", line)
 		l.LinesReceived.Inc()
 		if l.Relay != nil && len(line) > 0 {
@@ -206,8 +212,7 @@ func (l *StatsDUnixgramListener) Listen() {
 
 func (l *StatsDUnixgramListener) HandlePacket(packet []byte) {
 	l.UnixgramPackets.Inc()
-	lines := strings.Split(string(packet), "\n")
-	for _, line := range lines {
+	for line := range splitPacketLines(packet) {
 		l.Logger.Debug("Incoming line", "proto", "unixgram", "line", line)
 		l.LinesReceived.Inc()
 		if l.Relay != nil && len(line) > 0 {
