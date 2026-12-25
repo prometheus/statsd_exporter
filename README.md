@@ -353,7 +353,7 @@ The default quantiles are 0.99, 0.9, and 0.5.
 The default summary age is 10 minutes, the default number of buckets
 is 5 and the default buffer size is 500.
 See also the [`golang_client` docs](https://godoc.org/github.com/prometheus/client_golang/prometheus#SummaryOpts).
-The `max_summary_age` corresponds to `SummaryOptions.MaxAge`, `summary_age_buckets` to `SummaryOptions.AgeBuckets` and `stream_buffer_size` to `SummaryOptions.BufCap`.
+The `max_age` corresponds to `SummaryOptions.MaxAge`, `age_buckets` to `SummaryOptions.AgeBuckets` and `buf_cap` to `SummaryOptions.BufCap`.
 
 In the configuration, one may also set the observer type to "histogram". For example,
 to set the observer type for a single timer metric:
