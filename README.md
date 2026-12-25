@@ -120,8 +120,20 @@ Set the flag to `0` to turn these warnings off. With debug logging on, every mal
 
 ## Lifecycle API
 
-The `statsd_exporter` has an optional lifecycle API (disabled by default) that can be used to reload, quit, or clear dynamically registered StatsD metric series
-by sending a `PUT` or `POST` request to the `/-/reload`, `/-/quit`, or `/-/clear` endpoints.
+Start `statsd_exporter` with `--web.enable-lifecycle` to enable the lifecycle API.
+It is disabled by default. The endpoints accept `PUT` or `POST` on the web listener
+(`--web.listen-address`, port 9102 by default).
+
+Use `/-/reload` to reload the mapping file or `/-/quit` to stop the exporter.
+For example, to stop a local exporter on the default port, run
+
+```sh
+curl -X POST http://localhost:9102/-/quit
+```
+
+If the exporter logs `Received lifecycle api quit, exiting` but the container
+is still running, check its restart count and restart policy. A container
+runtime may restart the exporter even after a successful exit.
 
 `/-/clear` removes the current series but keeps each metric's type and vector configuration, the same way TTL expiry does.
 Incoming events recreate series with fresh state, for example counters start again from zero.
