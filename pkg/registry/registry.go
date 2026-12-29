@@ -195,13 +195,17 @@ func (r *Registry) GetCounter(metricName string, labels prometheus.Labels, help 
 	return counter, nil
 }
 
+// checkHistogramNameCollision reports whether metricName is one of the series
+// that a histogram or summary registered under the base name already exposes.
 func (r *Registry) checkHistogramNameCollision(metricName string) error {
 	histogramSuffixes := []string{"_bucket", "_count", "_sum"}
 	for _, suffix := range histogramSuffixes {
-		if strings.HasSuffix(metricName, suffix) {
-			if r.MetricConflicts(strings.TrimSuffix(metricName, suffix), metrics.CounterMetricType) {
-				return fmt.Errorf("metric with name %s is already registered", metricName)
-			}
+		if !strings.HasSuffix(metricName, suffix) {
+			continue
+		}
+		base, ok := r.Metrics[strings.TrimSuffix(metricName, suffix)]
+		if ok && (base.MetricType == metrics.HistogramMetricType || base.MetricType == metrics.SummaryMetricType) {
+			return fmt.Errorf("metric with name %s is already registered", metricName)
 		}
 	}
 	return nil

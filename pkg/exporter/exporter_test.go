@@ -589,6 +589,48 @@ func TestConflictingMetrics(t *testing.T) {
 			},
 		},
 		{
+			name:     "gauge vs gauge with count suffix",
+			expected: []float64{2, 3},
+			in: event.Events{
+				&event.GaugeEvent{
+					GMetricName: "gvgc_test",
+					GValue:      2,
+				},
+				&event.GaugeEvent{
+					GMetricName: "gvgc_test_count",
+					GValue:      3,
+				},
+			},
+		},
+		{
+			name:     "gauge vs counter with sum suffix",
+			expected: []float64{2, 3},
+			in: event.Events{
+				&event.GaugeEvent{
+					GMetricName: "gvcs_test",
+					GValue:      2,
+				},
+				&event.CounterEvent{
+					CMetricName: "gvcs_test_sum",
+					CValue:      3,
+				},
+			},
+		},
+		{
+			name:     "counter vs gauge with bucket suffix",
+			expected: []float64{2, 3},
+			in: event.Events{
+				&event.CounterEvent{
+					CMetricName: "cvgb_test",
+					CValue:      2,
+				},
+				&event.GaugeEvent{
+					GMetricName: "cvgb_test_bucket",
+					GValue:      3,
+				},
+			},
+		},
+		{
 			name:     "counter vs summary quantile",
 			expected: []float64{1},
 			in: event.Events{
