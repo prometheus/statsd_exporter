@@ -41,6 +41,17 @@ To pipe metrics from an existing StatsD environment into Prometheus, configure S
 
 This allows trying out the exporter with minimal effort, but does not provide the per-instance metrics of the sidecar pattern.
 
+### Sending metrics over TCP
+
+End each metric with a newline (`\n`) when you reuse a TCP connection. For
+example, send `requests:1|c\nlatency:20|ms\n` to record two metrics.
+
+TCP is a byte stream. Separate writes can arrive together, and a single write
+can arrive in several reads. The exporter therefore waits for a newline or
+the end of the stream before it processes a metric. If you send a metric
+without a trailing newline and leave the connection open, the metric stays
+buffered. Increasing the buffer size does not supply the missing delimiter.
+
 ### Tagging Extensions
 
 The exporter supports Librato, InfluxDB, DogStatsD, and SignalFX-style tags,
