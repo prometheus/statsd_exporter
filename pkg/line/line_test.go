@@ -68,6 +68,12 @@ func TestLineToEvents(t *testing.T) {
 
 	testCases := map[string]testCase{
 		"empty": {},
+		"counter with NaN sampling factor": {
+			in: "foo:1|c|@NaN",
+			out: []event.Events{
+				&event.CounterEvent{MetricName: "foo", Value: 1},
+			},
+		},
 		"simple counter": {
 			in: "foo:2|c",
 			out: event.Events{

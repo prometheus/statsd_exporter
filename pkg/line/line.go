@@ -353,12 +353,12 @@ samples:
 				switch component[0] {
 				case '@':
 
-					samplingFactor, err := strconv.ParseFloat(component[1:], 64)
+					samplingFactor, err := strconv.ParseFloat(component[1:], 64); if err == nil && math.IsNaN(samplingFactor) { err = fmt.Errorf("sampling factor is NaN") }
 					if err != nil {
 						logMalformed(logger, "invalid_sample_factor", "Invalid sampling factor", line)
 						sampleErrors.WithLabelValues("invalid_sample_factor").Inc()
 					}
-					if samplingFactor == 0 {
+					if samplingFactor == 0 || math.IsNaN(samplingFactor) {
 						samplingFactor = 1
 					}
 
